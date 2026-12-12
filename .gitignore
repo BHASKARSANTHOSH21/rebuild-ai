@@ -164,3 +164,4 @@ __pycache__/
 
 # Uploaded files
 backend/uploads/
+.env
