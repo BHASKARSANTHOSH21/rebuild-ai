@@ -5,3 +5,5 @@ pydantic
 pillow
 transformers
 torch
+google-genai
+python-dotenv

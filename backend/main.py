@@ -3,12 +3,16 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile, File
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+import uuid
+from io import BytesIO
+from PIL import Image, UnidentifiedImageError
+from ai import classify
 
 from db import get_connection, init_db
 from locations import get_coordinates, get_locations_list
@@ -204,6 +208,63 @@ def home():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "message": "Backend is healthy"}
+
+# --------------------------------------------------
+# AI IMAGE ANALYSIS
+# POST /api/analyze
+# --------------------------------------------------
+
+@app.post("/api/analyze")
+async def analyze_image(image: UploadFile = File(...)):
+    allowed_types = {
+        "image/jpeg": ".jpg",
+        "image/png": ".png",
+    }
+
+    if image.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="Only JPEG and PNG images are allowed"
+        )
+
+    image_bytes = await image.read(8 * 1024 * 1024 + 1)
+
+    if len(image_bytes) > 8 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="Image must be smaller than 8 MB"
+        )
+
+    try:
+        with Image.open(BytesIO(image_bytes)) as uploaded_image:
+            uploaded_image.verify()
+
+        with Image.open(BytesIO(image_bytes)) as uploaded_image:
+            uploaded_image.load()
+            result = classify(uploaded_image)
+
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid image file"
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"AI analysis failed: {str(exc)}"
+        )
+
+    extension = allowed_types[image.content_type]
+    filename = f"{uuid.uuid4().hex}{extension}"
+    file_path = UPLOAD_DIR / filename
+
+    file_path.write_bytes(image_bytes)
+
+    return {
+        "image_path": f"uploads/{filename}",
+        **result
+    }
+
 
 
 # --------------------------------------------------
